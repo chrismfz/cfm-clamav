@@ -1,0 +1,11 @@
+[Unit]
+Description=Run FreshClam every 4 hours
+
+[Timer]
+OnCalendar=*-*-* 00/4:00:00
+RandomizedDelaySec=300
+Persistent=true
+Unit=cfm-freshclam.service
+
+[Install]
+WantedBy=timers.target

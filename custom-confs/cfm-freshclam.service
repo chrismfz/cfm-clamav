@@ -1,0 +1,13 @@
+[Unit]
+Description=Update ClamAV signatures (CFM)
+Documentation=man:freshclam(1)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/freshclam --quiet --config-file=/etc/cfm-clamav/freshclam.conf
+Nice=19
+IOSchedulingClass=idle
+User=root
+Group=root

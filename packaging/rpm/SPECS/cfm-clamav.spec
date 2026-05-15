@@ -1,0 +1,150 @@
+Name:           cfm-clamav
+Version:        1.5.2
+Release:        %{?build_release}%{!?build_release:1}%{?dist}
+Summary:        ClamAV repackaged with CFM paths, configs, and systemd units
+License:        GPL-2.0-or-later
+URL:            https://github.com/chrismfz/cfm-clamav
+Source0:        %{name}-%{version}.tar.gz
+BuildArch:      x86_64
+
+Requires:       systemd
+Requires(post): systemd
+Requires(preun): systemd
+Requires(postun): systemd
+
+Provides:       nixpal-clamav = %{version}-%{release}
+Obsoletes:      nixpal-clamav < %{version}-%{release}
+Conflicts:      clamav clamav-update clamav-server
+
+# We ship prebuilt upstream binaries — disable rpath checks, perl dep
+# autogeneration, and debug package generation.
+%global debug_package %{nil}
+%global __brp_check_rpaths %{nil}
+%global __brp_check_rpaths_error %{nil}
+%global __perl_requires %{nil}
+%global __perl_provides %{nil}
+
+%description
+ClamAV repackaged by CFM. Installs the upstream ClamAV binaries under
+/usr/local with CFM-managed configuration in /etc/cfm-clamav/, systemd
+units (cfm-clamd.service, cfm-freshclam.service + .timer), and a
+ModSecurity clamd-scan wrapper. Replaces the legacy nixpal-clamav package.
+
+%prep
+%setup -q
+
+%build
+# Binary repackage — nothing to compile.
+
+%install
+# 1. Ship the upstream payload exactly as extracted (/usr/local and the
+#    /usr/lib/.build-id entries the upstream RPM provides).
+mkdir -p %{buildroot}
+cp -a usr %{buildroot}/
+
+# 2. CFM config root
+install -d -m 0755 %{buildroot}%{_sysconfdir}/cfm-clamav
+install -m 0644 etc/cfm-clamav/clamd.conf      %{buildroot}%{_sysconfdir}/cfm-clamav/clamd.conf
+install -m 0644 etc/cfm-clamav/freshclam.conf  %{buildroot}%{_sysconfdir}/cfm-clamav/freshclam.conf
+
+# 3. Systemd units (in /usr/lib/systemd/system — distro-package location)
+install -d -m 0755 %{buildroot}%{_unitdir}
+install -m 0644 etc/systemd/system/cfm-clamd.service     %{buildroot}%{_unitdir}/cfm-clamd.service
+install -m 0644 etc/systemd/system/cfm-freshclam.service %{buildroot}%{_unitdir}/cfm-freshclam.service
+install -m 0644 etc/systemd/system/cfm-freshclam.timer   %{buildroot}%{_unitdir}/cfm-freshclam.timer
+
+# 4. ModSecurity scan helper
+install -d -m 0755 %{buildroot}/usr/local/bin
+install -m 0755 usr/local/bin/cfm-modsec-clam-scan.sh \
+    %{buildroot}/usr/local/bin/cfm-modsec-clam-scan.sh
+
+# 5. Auto-generated filelist for the upstream payload under /usr/local.
+#    Excludes the files we declare explicitly in %files so they aren't
+#    listed twice. Survives any ClamAV version bump without spec edits.
+find %{buildroot}/usr/local \( -type f -o -type l \) \
+    ! -path "%{buildroot}/usr/local/bin/cfm-modsec-clam-scan.sh" \
+    | sed "s|%{buildroot}||" | sort > %{_builddir}/%{name}-files.txt
+find %{buildroot}/usr/local -mindepth 1 -type d \
+    | sed "s|%{buildroot}|%%dir |" | sort >> %{_builddir}/%{name}-files.txt
+# Upstream .build-id entries, if present
+if [ -d "%{buildroot}/usr/lib/.build-id" ]; then
+    find %{buildroot}/usr/lib/.build-id \( -type f -o -type l \) \
+        | sed "s|%{buildroot}||" | sort >> %{_builddir}/%{name}-files.txt
+fi
+
+%pre
+# Upgrade path from legacy nixpal-clamav: stop+disable the old units
+# before our payload lands so we don't race for the socket.
+for u in nixpal-clamav.service nixpal-freshclam.timer nixpal-freshclam.service; do
+    if systemctl list-unit-files "$u" >/dev/null 2>&1; then
+        systemctl disable --now "$u" >/dev/null 2>&1 || :
+    fi
+done
+
+%post
+# Migrate legacy /usr/local/etc confs once, preserving admin edits as
+# *.from-nixpal next to the new conf so the operator can diff & merge.
+for f in clamd.conf freshclam.conf; do
+    legacy="/usr/local/etc/$f"
+    target="%{_sysconfdir}/cfm-clamav/$f.from-nixpal"
+    if [ -f "$legacy" ] && [ ! -f "$target" ]; then
+        cp -a "$legacy" "$target" || :
+    fi
+done
+
+# Run-time dirs
+install -d -m 0755 /usr/local/share/clamav
+install -d -m 0755 /var/log/cfm-clamav/quarantine
+
+# Bootstrap signatures on first install only.
+if [ $1 -eq 1 ]; then
+    if [ ! -f /usr/local/share/clamav/main.cvd ] && [ ! -f /usr/local/share/clamav/main.cld ]; then
+        /usr/local/bin/freshclam \
+            --config-file=%{_sysconfdir}/cfm-clamav/freshclam.conf \
+            --quiet || :
+    fi
+fi
+
+systemctl daemon-reload || :
+if [ $1 -ge 1 ]; then
+    systemctl enable --now cfm-clamd.service     >/dev/null 2>&1 || :
+    systemctl enable --now cfm-freshclam.timer   >/dev/null 2>&1 || :
+    systemctl is-active --quiet cfm-clamd.service && \
+        systemctl restart cfm-clamd.service || :
+fi
+
+# Self-install of the modsec scan helper (creates log dirs, perms)
+if [ -x /usr/local/bin/cfm-modsec-clam-scan.sh ]; then
+    /usr/local/bin/cfm-modsec-clam-scan.sh >/dev/null 2>&1 || :
+fi
+
+%preun
+# $1 == 0 on uninstall, >= 1 on upgrade
+if [ $1 -eq 0 ]; then
+    systemctl disable --now cfm-clamd.service     >/dev/null 2>&1 || :
+    systemctl disable --now cfm-freshclam.timer   >/dev/null 2>&1 || :
+    systemctl disable --now cfm-freshclam.service >/dev/null 2>&1 || :
+fi
+
+%postun
+systemctl daemon-reload >/dev/null 2>&1 || :
+
+%files -f %{_builddir}/%{name}-files.txt
+%dir %{_sysconfdir}/cfm-clamav
+%config(noreplace) %{_sysconfdir}/cfm-clamav/clamd.conf
+%config(noreplace) %{_sysconfdir}/cfm-clamav/freshclam.conf
+%{_unitdir}/cfm-clamd.service
+%{_unitdir}/cfm-freshclam.service
+%{_unitdir}/cfm-freshclam.timer
+/usr/local/bin/cfm-modsec-clam-scan.sh
+
+%changelog
+* Fri May 15 2026 Chris <chris@cfm.gr> - 1.5.2-1
+- Renamed nixpal-clamav -> cfm-clamav; Obsoletes/Provides nixpal-clamav.
+- Config moved to /etc/cfm-clamav/ with %%config(noreplace) semantics.
+- Systemd units renamed: cfm-clamd, cfm-freshclam (.service + .timer).
+- Freshclam timer now runs every 4 hours (was hourly).
+- Units installed to %%{_unitdir} instead of /etc/systemd/system.
+- Spec no longer sed-patched at build time; rpmbuild --define passes
+  version and release.
+- Self-generated %%files list survives upstream ClamAV version bumps.
