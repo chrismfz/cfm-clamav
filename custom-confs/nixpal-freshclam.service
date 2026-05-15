@@ -1,0 +1,11 @@
+[Unit]
+Description=Update ClamAV Signatures
+After=network.target
+
+[Service]
+ExecStart=/usr/local/bin/freshclam --quiet
+Nice=19
+IOSchedulingClass=idle
+User=root
+Group=root
+

@@ -1,0 +1,18 @@
+[Unit]
+Description=Nixpal ClamAV Daemon
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/clamd --config-file=/usr/local/etc/clamd.conf
+Restart=on-failure
+RestartSec=15s
+TimeoutStartSec=60
+User=root
+Group=root
+
+ExecReload=/bin/kill -HUP $MAINPID
+LimitNOFILE=524288
+
+[Install]
+WantedBy=multi-user.target

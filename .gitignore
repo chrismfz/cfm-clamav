@@ -1,0 +1,45 @@
+# --- Build artifacts ---------------------------------------------------
+/build/
+/rpmbuild/BUILD/
+/rpmbuild/BUILDROOT/
+/rpmbuild/BUILD-*/
+/rpmbuild/RPMS/
+/rpmbuild/SRPMS/
+/rpmbuild/SOURCES/
+/rpmbuild/.stage/
+
+# Keep the SPECS dir tracked but ignore any working copies dropped there
+/rpmbuild/SPECS/*
+!/rpmbuild/SPECS/.gitkeep
+
+# --- Upstream payload (fetched/extracted, reproducible) ----------------
+/original-rpm/
+# (everything here is produced by `make fetch` + extraction)
+
+# --- Generic RPM / archive blobs anywhere --------------------------------
+*.rpm
+*.srpm
+*.tar
+*.tar.gz
+*.tar.xz
+*.tar.bz2
+*.tgz
+*.cpio
+*.zip
+
+# --- Editor / OS noise --------------------------------------------------
+*~
+*.swp
+*.swo
+*.bak
+*.orig
+*.rej
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# --- Logs / local notes -------------------------------------------------
+*.log
+.env
+.env.local
