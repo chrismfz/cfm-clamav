@@ -1,0 +1,19 @@
+[Unit]
+Description=CFM ClamAV Daemon
+Documentation=man:clamd(8)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/clamd --config-file=/etc/cfm-clamav/clamd.conf
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=15s
+TimeoutStartSec=120
+User=root
+Group=root
+LimitNOFILE=524288
+
+[Install]
+WantedBy=multi-user.target

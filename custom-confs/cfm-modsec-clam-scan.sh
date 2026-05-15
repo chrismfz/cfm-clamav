@@ -1,6 +1,6 @@
 #!/bin/sh
 
-LOGDIR="/var/log/nixpal-clamav"
+LOGDIR="/var/log/cfm-clamav"
 LOGFILE="$LOGDIR/modsec_clam_scan.log"
 QUAR_DIR="$LOGDIR/quarantine"
 
@@ -10,13 +10,11 @@ QUAR_DIR="$LOGDIR/quarantine"
 # directories, permissions, log files.
 # -------------------------------------------------------
 if [ -z "$1" ] && [ "$(id -u)" = "0" ]; then
-    echo "[modsec-clam-scan] Auto-setup starting..."
+    echo "[cfm-modsec-clam-scan] Auto-setup starting..."
 
-    # Create dirs
     mkdir -p "$LOGDIR" "$QUAR_DIR"
     echo "Created: $LOGDIR and $QUAR_DIR"
 
-    # Set ownership: root:nobody (or apache)
     APACHE_USER="nobody"
 
     if id "$APACHE_USER" >/dev/null 2>&1; then
@@ -27,13 +25,12 @@ if [ -z "$1" ] && [ "$(id -u)" = "0" ]; then
         echo "WARNING: Apache user '$APACHE_USER' not found! Adjust manually."
     fi
 
-    # Create or fix logfile
     touch "$LOGFILE"
     chown root:"$APACHE_USER" "$LOGFILE"
     chmod 0660 "$LOGFILE"
     echo "Logfile ready: $LOGFILE"
 
-    echo "[modsec-clam-scan] Setup complete."
+    echo "[cfm-modsec-clam-scan] Setup complete."
     exit 0
 fi
 
