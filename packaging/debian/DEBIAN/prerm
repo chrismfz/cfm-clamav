@@ -1,0 +1,16 @@
+#!/bin/sh
+# Mirrors the RPM %preun scriptlet: only stop the services on real
+# removal, never on upgrade.
+set -e
+
+case "$1" in
+    remove)
+        if command -v systemctl >/dev/null 2>&1; then
+            systemctl disable --now cfm-clamd.service     >/dev/null 2>&1 || :
+            systemctl disable --now cfm-freshclam.timer   >/dev/null 2>&1 || :
+            systemctl disable --now cfm-freshclam.service >/dev/null 2>&1 || :
+        fi
+        ;;
+esac
+
+exit 0

@@ -7,8 +7,9 @@ helper. Replaces the legacy `nixpal-clamav` package via RPM
 `Obsoletes`/`Provides`.
 
 The Makefile fetches the upstream ClamAV `.rpm`, extracts it, overlays
-the CFM configs and units, rebuilds it as `cfm-clamav-X.Y.Z-<date>.rpm`,
-and optionally rsyncs it to a remote repo.
+the CFM configs and units, rebuilds it as `cfm-clamav-X.Y.Z-<date>.rpm`
+**and/or** `cfm-clamav_X.Y.Z-<date>_amd64.deb`, and optionally rsyncs
+it to a remote repo.
 
 ## Quick start
 
@@ -16,8 +17,10 @@ and optionally rsyncs it to a remote repo.
 make fetch URL=https://www.clamav.net/downloads/production/clamav-1.5.2.linux.x86_64.rpm
 make rpm
 # → rpmbuild/RPMS/x86_64/cfm-clamav-1.5.2-YYYYMMDD.HHMMSS.x86_64.rpm
+make deb
+# → build/deb/cfm-clamav_1.5.2-YYYYMMDD.HHMMSS_amd64.deb
 
-# or all-in-one:
+# or all-in-one (RPM):
 make all URL=https://www.clamav.net/downloads/production/clamav-1.5.2.linux.x86_64.rpm
 ```
 
@@ -53,6 +56,32 @@ ships at `/usr/local/` unchanged.
   make rpm RPM_RELEASE=20260515.1
   ```
 
+The `.deb` uses the same scheme as its Debian revision
+(`1.5.2-YYYYMMDD.HHMMSS`), so `apt`/`dpkg` likewise treat every rebuild
+as an upgrade. `RPM_RELEASE=` overrides both.
+
+## Debian package
+
+`make deb` packs the **same staged tree** (upstream `linux.x86_64.rpm`
+payload + CFM overlay) with `dpkg-deb`. The upstream ClamAV binaries are
+self-contained under `/usr/local` (bundled `lib64/` libraries via
+RPATH), so the exact payload runs unmodified on Debian/Ubuntu.
+
+- Same paths as the RPM: configs in `/etc/cfm-clamav/` (dpkg conffiles ≈
+  `%config(noreplace)`), units in `/usr/lib/systemd/system/`, payload in
+  `/usr/local/`.
+- The maintainer scripts (`preinst`/`postinst`/`prerm`/`postrm` under
+  `packaging/debian/DEBIAN/`) mirror the RPM scriptlets: nixpal unit
+  cleanup, legacy conf migration, first-install freshclam bootstrap,
+  unit enable/restart. Keep them in sync with the spec when you change
+  either.
+- `Conflicts: clamav, clamav-daemon, clamav-freshclam` keeps the distro
+  ClamAV out of the way.
+- Build needs only `rpm2cpio`, `cpio`, `rpm` (for the version fallback)
+  and `dpkg-deb` ≥ 1.19 — all present on Debian/Ubuntu (`apt install rpm`)
+  and on EL hosts (`dnf install dpkg`), so both packages can be built
+  from either side. No `fakeroot` needed (`--root-owner-group`).
+
 ## Upgrade from `nixpal-clamav`
 
 `dnf upgrade` is enough. The spec `Obsoletes` the old package; the
@@ -71,8 +100,11 @@ make fetch URL=…   # download upstream RPM into original-rpm/
 make stage         # extract + overlay (intermediate)
 make rpm           # build binary RPM
 make srpm          # build source RPM
+make deb           # build Debian package
 make sync          # rsync newest RPM to REMOTE_HOST
+make sync-deb      # rsync newest DEB to REMOTE_HOST
 make release       # rpm + sync
+make release-deb   # deb + sync-deb
 make all URL=…     # fetch + clean-stage + rpm
 make clean         # drop build artifacts (keeps SPECS/ and original-rpm/)
 make distclean     # also delete original-rpm/

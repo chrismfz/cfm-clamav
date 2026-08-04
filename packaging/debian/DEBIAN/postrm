@@ -1,0 +1,22 @@
+#!/bin/sh
+# Mirrors the RPM %postun scriptlet, plus Debian purge handling.
+set -e
+
+case "$1" in
+    remove|upgrade|purge)
+        if command -v systemctl >/dev/null 2>&1; then
+            systemctl daemon-reload >/dev/null 2>&1 || :
+        fi
+        ;;
+esac
+
+if [ "$1" = "purge" ]; then
+    # dpkg removes the conffiles it tracks; clean up our migration copies
+    # and the (then empty) config dir. Signatures, logs and quarantine are
+    # deliberately left in place — the operator may still need them.
+    rm -f /etc/cfm-clamav/clamd.conf.from-nixpal \
+          /etc/cfm-clamav/freshclam.conf.from-nixpal
+    rmdir /etc/cfm-clamav 2>/dev/null || :
+fi
+
+exit 0

@@ -16,6 +16,12 @@ SPECFILE      := packaging/rpm/SPECS/$(PKG_NAME).spec
 BUILD_DIR     := build
 STAGE_DIR     := $(BUILD_DIR)/stage
 
+# --- Debian package ---
+DEB_SRC       := packaging/debian/DEBIAN
+DEBROOT       := $(BUILD_DIR)/debroot
+DEB_OUT       := $(BUILD_DIR)/deb
+DEB_ARCH      ?= amd64
+
 # Upstream RPM is always cached here after 'make fetch'
 UPSTREAM_RPM  := original-rpm/clamav.rpm
 
@@ -42,6 +48,7 @@ REMOTE_USER   ?= chris
 REMOTE_HOST   ?= repo.nixpal.com
 REMOTE_PORT   ?= 65535
 REMOTE_DIR    ?= ~/packages/rpm
+REMOTE_DIR_DEB ?= ~/packages/deb
 RSYNC_FLAGS   ?= -av --partial --inplace
 SSH_CMD       ?= ssh -p $(REMOTE_PORT)
 
@@ -51,7 +58,7 @@ URL           ?=
 # Suppress RPATH warnings for binary repackage
 export QA_RPATHS := $(shell printf '0x%x' $$(( 0x0020 | 0x0001 | 0x0002 )))
 
-.PHONY: help fetch stage rpm srpm sync release all \
+.PHONY: help fetch stage rpm srpm deb sync sync-deb release release-deb all \
         clean clean-stage distclean _prep_dirs _check_ver
 
 # -------------------------------
@@ -73,7 +80,8 @@ help: ## Show this help message
 # Internal helpers
 # -------------------------------
 _prep_dirs:
-	@mkdir -p $(RPMTOP)/{BUILD,BUILDROOT,RPMS,SRPMS,SOURCES,SPECS}
+	@mkdir -p $(RPMTOP)/BUILD $(RPMTOP)/BUILDROOT $(RPMTOP)/RPMS \
+	          $(RPMTOP)/SRPMS $(RPMTOP)/SOURCES $(RPMTOP)/SPECS
 	@mkdir -p $(BUILD_DIR) $(STAGE_DIR) original-rpm
 
 _check_ver:
@@ -157,6 +165,42 @@ srpm: stage ## Build source RPM
 	@find $(RPMTOP)/SRPMS -name '$(PKG_NAME)-*.src.rpm' | sort | sed 's/^/   /'
 
 # -------------------------------
+# Build Debian package
+# -------------------------------
+# Same staged tree as the RPM (rpm2cpio extract + CFM overlay), packed
+# with dpkg-deb. No fakeroot needed: --root-owner-group forces root:root
+# ownership on every file (dpkg-deb >= 1.19, i.e. any current distro).
+deb: stage ## Build Debian package (.deb)
+	@VER="$(CLAMAV_VER)"; \
+	STAGE="$(STAGE_DIR)/$(PKG_NAME)-$$VER"; \
+	PKGROOT="$(DEBROOT)/$(PKG_NAME)_$$VER"; \
+	DEB_FILE="$(DEB_OUT)/$(PKG_NAME)_$$VER-$(RPM_RELEASE)_$(DEB_ARCH).deb"; \
+	echo "→ Building $(PKG_NAME)_$$VER-$(RPM_RELEASE)_$(DEB_ARCH).deb"; \
+	rm -rf "$$PKGROOT" && mkdir -p "$$PKGROOT/DEBIAN" "$(DEB_OUT)"; \
+	echo "→ Copying upstream payload..."; \
+	cp -a "$$STAGE/usr" "$$PKGROOT/"; \
+	rm -rf "$$PKGROOT/usr/lib/.build-id"; \
+	echo "→ Installing CFM configs and units..."; \
+	install -d -m 0755 "$$PKGROOT/etc/cfm-clamav" \
+	                   "$$PKGROOT/usr/lib/systemd/system"; \
+	install -m 0644 "$$STAGE/etc/cfm-clamav/clamd.conf"     "$$PKGROOT/etc/cfm-clamav/"; \
+	install -m 0644 "$$STAGE/etc/cfm-clamav/freshclam.conf" "$$PKGROOT/etc/cfm-clamav/"; \
+	install -m 0644 "$$STAGE/etc/systemd/system/cfm-clamd.service"     "$$PKGROOT/usr/lib/systemd/system/"; \
+	install -m 0644 "$$STAGE/etc/systemd/system/cfm-freshclam.service" "$$PKGROOT/usr/lib/systemd/system/"; \
+	install -m 0644 "$$STAGE/etc/systemd/system/cfm-freshclam.timer"   "$$PKGROOT/usr/lib/systemd/system/"; \
+	echo "→ Writing DEBIAN control files..."; \
+	cp -a "$(DEB_SRC)/." "$$PKGROOT/DEBIAN/"; \
+	sed -i "s/^Version:.*/Version: $$VER-$(RPM_RELEASE)/" "$$PKGROOT/DEBIAN/control"; \
+	sed -i "s/^Architecture:.*/Architecture: $(DEB_ARCH)/" "$$PKGROOT/DEBIAN/control"; \
+	chmod 0755 "$$PKGROOT/DEBIAN/preinst" "$$PKGROOT/DEBIAN/postinst" \
+	           "$$PKGROOT/DEBIAN/prerm"   "$$PKGROOT/DEBIAN/postrm"; \
+	dpkg-deb --root-owner-group --build "$$PKGROOT" "$$DEB_FILE" >/dev/null \
+	    || { echo "❌ dpkg-deb failed"; exit 1; }
+	@echo ""
+	@echo "✅ DEB ready:"
+	@find $(DEB_OUT) -name '$(PKG_NAME)_*.deb' | sort | sed 's/^/   /'
+
+# -------------------------------
 # Sync latest RPM to remote repo
 # -------------------------------
 sync: ## Sync newest .rpm to remote package repo
@@ -170,9 +214,24 @@ sync: ## Sync newest .rpm to remote package repo
 	echo "✅ Sync complete."
 
 # -------------------------------
+# Sync latest DEB to remote repo
+# -------------------------------
+sync-deb: ## Sync newest .deb to remote package repo
+	@set -e; \
+	DEB_FILE="$$(find $(DEB_OUT) -name '$(PKG_NAME)_*.deb' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -n1 | cut -d' ' -f2-)"; \
+	if [ -z "$$DEB_FILE" ]; then echo "❌ No .deb found. Run: make deb"; exit 1; fi; \
+	echo "🌐 Syncing: $$DEB_FILE → $(REMOTE_USER)@$(REMOTE_HOST):$(REMOTE_DIR_DEB)"; \
+	$(SSH_CMD) $(REMOTE_USER)@$(REMOTE_HOST) "mkdir -p $(REMOTE_DIR_DEB)"; \
+	rsync $(RSYNC_FLAGS) -e "$(SSH_CMD)" "$$DEB_FILE" \
+	    "$(REMOTE_USER)@$(REMOTE_HOST):$(REMOTE_DIR_DEB)/"; \
+	echo "✅ Sync complete."
+
+# -------------------------------
 # Build + sync
 # -------------------------------
 release: rpm sync ## Build RPM and sync to remote repo
+
+release-deb: deb sync-deb ## Build DEB and sync to remote repo
 
 # -------------------------------
 # Fetch + clean + build (full rebuild from URL)
@@ -188,14 +247,15 @@ all: ## Full rebuild from upstream URL  [URL=https://...]
 # -------------------------------
 # Clean
 # -------------------------------
-clean-stage: ## Remove staging directory only (keep downloaded RPM)
-	@rm -rf $(BUILD_DIR)
+clean-stage: ## Remove staging directory only (keep downloaded RPM + built pkgs)
+	@rm -rf $(STAGE_DIR) $(DEBROOT)
+	@rmdir $(BUILD_DIR) 2>/dev/null || true
 	@rm -rf $(RPMTOP)/BUILD $(RPMTOP)/BUILDROOT $(RPMTOP)/SOURCES
-	@echo "🧹 Cleaned: staging (original-rpm/ kept)"
+	@echo "🧹 Cleaned: staging (original-rpm/ and built packages kept)"
 
 clean: clean-stage ## Remove all build artifacts (keeps SPECS/ and original-rpm/)
-	@rm -rf $(RPMTOP)/RPMS $(RPMTOP)/SRPMS
-	@echo "🧹 Cleaned: rpmbuild artifacts (SPECS/ and original-rpm/ kept)"
+	@rm -rf $(RPMTOP)/RPMS $(RPMTOP)/SRPMS $(DEB_OUT) $(BUILD_DIR)
+	@echo "🧹 Cleaned: rpmbuild + deb artifacts (SPECS/ and original-rpm/ kept)"
 
 distclean: clean ## Full clean including downloaded upstream RPM
 	@rm -rf original-rpm/
