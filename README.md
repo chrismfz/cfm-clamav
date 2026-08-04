@@ -20,7 +20,7 @@ make rpm
 make deb
 # → build/deb/cfm-clamav_1.5.2-YYYYMMDD.HHMMSS_amd64.deb
 
-# or all-in-one (RPM):
+# or all-in-one (RPM + DEB):
 make all URL=https://www.clamav.net/downloads/production/clamav-1.5.2.linux.x86_64.rpm
 ```
 
@@ -101,11 +101,9 @@ make stage         # extract + overlay (intermediate)
 make rpm           # build binary RPM
 make srpm          # build source RPM
 make deb           # build Debian package
-make sync          # rsync newest RPM to REMOTE_HOST
-make sync-deb      # rsync newest DEB to REMOTE_HOST
-make release       # rpm + sync
-make release-deb   # deb + sync-deb
-make all URL=…     # fetch + clean-stage + rpm
+make sync          # rsync newest RPM + DEB (whichever exist) to REMOTE_HOST
+make release       # rpm + deb + sync
+make all URL=…     # fetch + clean-stage + rpm + deb
 make clean         # drop build artifacts (keeps SPECS/ and original-rpm/)
 make distclean     # also delete original-rpm/
 ```

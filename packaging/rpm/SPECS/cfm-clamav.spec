@@ -16,6 +16,10 @@ Provides:       nixpal-clamav = %{version}-%{release}
 Obsoletes:      nixpal-clamav < %{version}-%{release}
 Conflicts:      clamav clamav-update clamav-server
 
+# Debian/Ubuntu build hosts lack the systemd rpm macros — fall back to
+# the standard unit dir so `make rpm` works there too.
+%{!?_unitdir: %global _unitdir /usr/lib/systemd/system}
+
 # We ship prebuilt upstream binaries — disable rpath checks, perl dep
 # autogeneration, and debug package generation.
 %global debug_package %{nil}

@@ -58,7 +58,7 @@ URL           ?=
 # Suppress RPATH warnings for binary repackage
 export QA_RPATHS := $(shell printf '0x%x' $$(( 0x0020 | 0x0001 | 0x0002 )))
 
-.PHONY: help fetch stage rpm srpm deb sync sync-deb release release-deb all \
+.PHONY: help fetch stage rpm srpm deb sync release all \
         clean clean-stage distclean _prep_dirs _check_ver
 
 # -------------------------------
@@ -201,48 +201,45 @@ deb: stage ## Build Debian package (.deb)
 	@find $(DEB_OUT) -name '$(PKG_NAME)_*.deb' | sort | sed 's/^/   /'
 
 # -------------------------------
-# Sync latest RPM to remote repo
+# Sync latest packages to remote repo
 # -------------------------------
-sync: ## Sync newest .rpm to remote package repo
+sync: ## Sync newest .rpm and .deb (whichever exist) to remote repo
 	@set -e; \
-	RPM_FILE="$$(find $(RPMTOP)/RPMS -name '$(PKG_NAME)-*.rpm' -printf '%T@ %p\n' | sort -n | tail -n1 | cut -d' ' -f2-)"; \
-	if [ -z "$$RPM_FILE" ]; then echo "❌ No .rpm found. Run: make rpm"; exit 1; fi; \
-	echo "🌐 Syncing: $$RPM_FILE → $(REMOTE_USER)@$(REMOTE_HOST):$(REMOTE_DIR)"; \
-	$(SSH_CMD) $(REMOTE_USER)@$(REMOTE_HOST) "mkdir -p $(REMOTE_DIR)"; \
-	rsync $(RSYNC_FLAGS) -e "$(SSH_CMD)" "$$RPM_FILE" \
-	    "$(REMOTE_USER)@$(REMOTE_HOST):$(REMOTE_DIR)/"; \
-	echo "✅ Sync complete."
-
-# -------------------------------
-# Sync latest DEB to remote repo
-# -------------------------------
-sync-deb: ## Sync newest .deb to remote package repo
-	@set -e; \
+	RPM_FILE="$$(find $(RPMTOP)/RPMS -name '$(PKG_NAME)-*.rpm' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -n1 | cut -d' ' -f2-)"; \
 	DEB_FILE="$$(find $(DEB_OUT) -name '$(PKG_NAME)_*.deb' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -n1 | cut -d' ' -f2-)"; \
-	if [ -z "$$DEB_FILE" ]; then echo "❌ No .deb found. Run: make deb"; exit 1; fi; \
-	echo "🌐 Syncing: $$DEB_FILE → $(REMOTE_USER)@$(REMOTE_HOST):$(REMOTE_DIR_DEB)"; \
-	$(SSH_CMD) $(REMOTE_USER)@$(REMOTE_HOST) "mkdir -p $(REMOTE_DIR_DEB)"; \
-	rsync $(RSYNC_FLAGS) -e "$(SSH_CMD)" "$$DEB_FILE" \
-	    "$(REMOTE_USER)@$(REMOTE_HOST):$(REMOTE_DIR_DEB)/"; \
+	if [ -z "$$RPM_FILE" ] && [ -z "$$DEB_FILE" ]; then \
+	    echo "❌ Nothing to sync. Run: make rpm / make deb"; exit 1; \
+	fi; \
+	if [ -n "$$RPM_FILE" ]; then \
+	    echo "🌐 Syncing: $$RPM_FILE → $(REMOTE_USER)@$(REMOTE_HOST):$(REMOTE_DIR)"; \
+	    $(SSH_CMD) $(REMOTE_USER)@$(REMOTE_HOST) "mkdir -p $(REMOTE_DIR)"; \
+	    rsync $(RSYNC_FLAGS) -e "$(SSH_CMD)" "$$RPM_FILE" \
+	        "$(REMOTE_USER)@$(REMOTE_HOST):$(REMOTE_DIR)/"; \
+	fi; \
+	if [ -n "$$DEB_FILE" ]; then \
+	    echo "🌐 Syncing: $$DEB_FILE → $(REMOTE_USER)@$(REMOTE_HOST):$(REMOTE_DIR_DEB)"; \
+	    $(SSH_CMD) $(REMOTE_USER)@$(REMOTE_HOST) "mkdir -p $(REMOTE_DIR_DEB)"; \
+	    rsync $(RSYNC_FLAGS) -e "$(SSH_CMD)" "$$DEB_FILE" \
+	        "$(REMOTE_USER)@$(REMOTE_HOST):$(REMOTE_DIR_DEB)/"; \
+	fi; \
 	echo "✅ Sync complete."
 
 # -------------------------------
 # Build + sync
 # -------------------------------
-release: rpm sync ## Build RPM and sync to remote repo
-
-release-deb: deb sync-deb ## Build DEB and sync to remote repo
+release: rpm deb sync ## Build RPM + DEB and sync both to remote repo
 
 # -------------------------------
 # Fetch + clean + build (full rebuild from URL)
 # -------------------------------
-all: ## Full rebuild from upstream URL  [URL=https://...]
+all: ## Full rebuild from upstream URL (rpm + deb)  [URL=https://...]
 	@if [ -z "$(URL)" ]; then \
 	    echo "❌ Usage: make all URL=https://...clamav-X.Y.Z.linux.x86_64.rpm"; exit 1; \
 	fi
 	@$(MAKE) fetch URL="$(URL)"
 	@$(MAKE) clean-stage
-	@$(MAKE) rpm
+	@$(MAKE) rpm RPM_RELEASE="$(RPM_RELEASE)"
+	@$(MAKE) deb RPM_RELEASE="$(RPM_RELEASE)"
 
 # -------------------------------
 # Clean
