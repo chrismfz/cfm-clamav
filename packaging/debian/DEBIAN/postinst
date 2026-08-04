@@ -1,0 +1,47 @@
+#!/bin/sh
+# Mirrors the RPM %post scriptlet. "$1" is "configure"; "$2" is the old
+# version (empty on first install, set on upgrade).
+set -e
+
+case "$1" in
+    configure)
+        # Migrate legacy /usr/local/etc confs once, preserving admin edits as
+        # *.from-nixpal next to the new conf so the operator can diff & merge.
+        for f in clamd.conf freshclam.conf; do
+            legacy="/usr/local/etc/$f"
+            target="/etc/cfm-clamav/$f.from-nixpal"
+            if [ -f "$legacy" ] && [ ! -f "$target" ]; then
+                cp -a "$legacy" "$target" || :
+            fi
+        done
+
+        # Run-time dirs
+        install -d -m 0755 /usr/local/share/clamav
+        install -d -m 0755 /var/log/cfm-clamav/quarantine
+
+        # Bootstrap signatures on first install only.
+        if [ -z "$2" ]; then
+            if [ ! -f /usr/local/share/clamav/main.cvd ] && [ ! -f /usr/local/share/clamav/main.cld ]; then
+                /usr/local/bin/freshclam \
+                    --config-file=/etc/cfm-clamav/freshclam.conf \
+                    --quiet || :
+            fi
+        fi
+
+        if command -v systemctl >/dev/null 2>&1; then
+            systemctl daemon-reload || :
+            systemctl enable --now cfm-clamd.service   >/dev/null 2>&1 || :
+            systemctl enable --now cfm-freshclam.timer >/dev/null 2>&1 || :
+            if systemctl is-active --quiet cfm-clamd.service; then
+                systemctl restart cfm-clamd.service || :
+            fi
+        fi
+
+        # Self-install of the modsec scan helper (creates log dirs, perms)
+        if [ -x /usr/local/bin/cfm-modsec-clam-scan.sh ]; then
+            /usr/local/bin/cfm-modsec-clam-scan.sh >/dev/null 2>&1 || :
+        fi
+        ;;
+esac
+
+exit 0

@@ -16,9 +16,10 @@
 /original-rpm/
 # (everything here is produced by `make fetch` + extraction)
 
-# --- Generic RPM / archive blobs anywhere --------------------------------
+# --- Generic RPM / DEB / archive blobs anywhere --------------------------
 *.rpm
 *.srpm
+*.deb
 *.tar
 *.tar.gz
 *.tar.xz
