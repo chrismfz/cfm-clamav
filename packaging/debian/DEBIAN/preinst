@@ -7,7 +7,8 @@ case "$1" in
         # Upgrade path from legacy nixpal-clamav: stop+disable the old units
         # before our payload lands so we don't race for the socket.
         if command -v systemctl >/dev/null 2>&1; then
-            for u in nixpal-clamav.service nixpal-freshclam.timer nixpal-freshclam.service; do
+            for u in nixpal-clamav.service nixpal-freshclam.timer nixpal-freshclam.service \
+                     nixpal-custom-sigs.timer nixpal-custom-sigs.service; do
                 if systemctl list-unit-files "$u" >/dev/null 2>&1; then
                     systemctl disable --now "$u" >/dev/null 2>&1 || :
                 fi
