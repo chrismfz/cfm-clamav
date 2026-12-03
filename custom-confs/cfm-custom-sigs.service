@@ -1,0 +1,15 @@
+[Unit]
+Description=Fetch and validate third-party ClamAV signature databases
+After=network-online.target cfm-freshclam.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/sysconfig/cfm-custom-sigs
+EnvironmentFile=-/etc/default/cfm-custom-sigs
+ExecStart=/usr/local/sbin/cfm-custom-sigs.sh
+Nice=19
+IOSchedulingClass=idle
+TimeoutStartSec=30min
+User=root
+Group=root

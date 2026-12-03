@@ -11,6 +11,7 @@ Maintainer: Christos Panagiotakis <chris@nixpal.com>
 Description: ClamAV repackaged with CFM paths, configs, and systemd units
  ClamAV repackaged by CFM. Installs the upstream ClamAV binaries under
  /usr/local with CFM-managed configuration in /etc/cfm-clamav/, systemd
- units (cfm-clamd.service, cfm-freshclam.service + .timer), and a
+ units (cfm-clamd.service, cfm-freshclam.service + .timer), the
+ cfm-custom-sigs fetcher for third-party signature databases and a
  ModSecurity clamd-scan wrapper. Replaces the legacy nixpal-clamav
  package.

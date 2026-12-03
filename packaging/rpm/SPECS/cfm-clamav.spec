@@ -1,5 +1,5 @@
 Name:           cfm-clamav
-Version:        1.5.2
+Version:        1.5.5
 Release:        %{?build_release}%{!?build_release:1}%{?dist}
 Summary:        ClamAV repackaged with CFM paths, configs, and systemd units
 License:        GPL-2.0-or-later
@@ -31,8 +31,10 @@ Conflicts:      clamav clamav-update clamav-server
 %description
 ClamAV repackaged by CFM. Installs the upstream ClamAV binaries under
 /usr/local with CFM-managed configuration in /etc/cfm-clamav/, systemd
-units (cfm-clamd.service, cfm-freshclam.service + .timer), and a
-ModSecurity clamd-scan wrapper. Replaces the legacy nixpal-clamav package.
+units (cfm-clamd.service, cfm-freshclam.service + .timer), the
+cfm-custom-sigs fetcher for third-party signature databases (validated one
+by one before clamd sees them) and a ModSecurity clamd-scan wrapper.
+Replaces the legacy nixpal-clamav package.
 
 %prep
 %setup -q
@@ -50,23 +52,34 @@ cp -a usr %{buildroot}/
 install -d -m 0755 %{buildroot}%{_sysconfdir}/cfm-clamav
 install -m 0644 etc/cfm-clamav/clamd.conf      %{buildroot}%{_sysconfdir}/cfm-clamav/clamd.conf
 install -m 0644 etc/cfm-clamav/freshclam.conf  %{buildroot}%{_sysconfdir}/cfm-clamav/freshclam.conf
+# Not %config: the shipped third-party list is replaced on every update;
+# per-node extras go in cfm-custom-sigs.local.conf.
+install -m 0644 etc/cfm-clamav/cfm-custom-sigs.conf %{buildroot}%{_sysconfdir}/cfm-clamav/cfm-custom-sigs.conf
 
 # 3. Systemd units (in /usr/lib/systemd/system — distro-package location)
 install -d -m 0755 %{buildroot}%{_unitdir}
 install -m 0644 etc/systemd/system/cfm-clamd.service     %{buildroot}%{_unitdir}/cfm-clamd.service
 install -m 0644 etc/systemd/system/cfm-freshclam.service %{buildroot}%{_unitdir}/cfm-freshclam.service
 install -m 0644 etc/systemd/system/cfm-freshclam.timer   %{buildroot}%{_unitdir}/cfm-freshclam.timer
+install -m 0644 etc/systemd/system/cfm-custom-sigs.service %{buildroot}%{_unitdir}/cfm-custom-sigs.service
+install -m 0644 etc/systemd/system/cfm-custom-sigs.timer   %{buildroot}%{_unitdir}/cfm-custom-sigs.timer
 
 # 4. ModSecurity scan helper
 install -d -m 0755 %{buildroot}/usr/local/bin
 install -m 0755 usr/local/bin/cfm-modsec-clam-scan.sh \
     %{buildroot}/usr/local/bin/cfm-modsec-clam-scan.sh
 
+# 4b. Third-party signature fetcher
+install -d -m 0755 %{buildroot}/usr/local/sbin
+install -m 0755 usr/local/sbin/cfm-custom-sigs.sh \
+    %{buildroot}/usr/local/sbin/cfm-custom-sigs.sh
+
 # 5. Auto-generated filelist for the upstream payload under /usr/local.
 #    Excludes the files we declare explicitly in %files so they aren't
 #    listed twice. Survives any ClamAV version bump without spec edits.
 find %{buildroot}/usr/local \( -type f -o -type l \) \
     ! -path "%{buildroot}/usr/local/bin/cfm-modsec-clam-scan.sh" \
+    ! -path "%{buildroot}/usr/local/sbin/cfm-custom-sigs.sh" \
     | sed "s|%{buildroot}||" | sort > %{_builddir}/%{name}-files.txt
 find %{buildroot}/usr/local -mindepth 1 -type d \
     | sed "s|%{buildroot}|%%dir |" | sort >> %{_builddir}/%{name}-files.txt
@@ -79,7 +92,8 @@ fi
 %pre
 # Upgrade path from legacy nixpal-clamav: stop+disable the old units
 # before our payload lands so we don't race for the socket.
-for u in nixpal-clamav.service nixpal-freshclam.timer nixpal-freshclam.service; do
+for u in nixpal-clamav.service nixpal-freshclam.timer nixpal-freshclam.service \
+         nixpal-custom-sigs.timer nixpal-custom-sigs.service; do
     if systemctl list-unit-files "$u" >/dev/null 2>&1; then
         systemctl disable --now "$u" >/dev/null 2>&1 || :
     fi
@@ -95,6 +109,19 @@ for f in clamd.conf freshclam.conf; do
         cp -a "$legacy" "$target" || :
     fi
 done
+
+# nixpal-custom-sigs carry-over: the per-node list, and the record of which
+# databases the script installed (so ones dropped later are still pruned).
+if [ -f /usr/local/etc/nixpal-custom-sigs.local.conf ] && \
+   [ ! -f %{_sysconfdir}/cfm-clamav/cfm-custom-sigs.local.conf ]; then
+    cp -a /usr/local/etc/nixpal-custom-sigs.local.conf \
+          %{_sysconfdir}/cfm-clamav/cfm-custom-sigs.local.conf || :
+fi
+if [ -f /usr/local/share/clamav/.nixpal-custom-sigs.managed ] && \
+   [ ! -f /usr/local/share/clamav/.cfm-custom-sigs.managed ]; then
+    mv /usr/local/share/clamav/.nixpal-custom-sigs.managed \
+       /usr/local/share/clamav/.cfm-custom-sigs.managed || :
+fi
 
 # Run-time dirs
 install -d -m 0755 /usr/local/share/clamav
@@ -113,8 +140,12 @@ systemctl daemon-reload || :
 if [ $1 -ge 1 ]; then
     systemctl enable --now cfm-clamd.service     >/dev/null 2>&1 || :
     systemctl enable --now cfm-freshclam.timer   >/dev/null 2>&1 || :
+    systemctl enable --now cfm-custom-sigs.timer >/dev/null 2>&1 || :
     systemctl is-active --quiet cfm-clamd.service && \
         systemctl restart cfm-clamd.service || :
+    # Fetch the third-party databases now (they left freshclam.conf); in the
+    # background so the package transaction does not wait on downloads.
+    systemctl start --no-block cfm-custom-sigs.service >/dev/null 2>&1 || :
 fi
 
 # Self-install of the modsec scan helper (creates log dirs, perms)
@@ -128,6 +159,8 @@ if [ $1 -eq 0 ]; then
     systemctl disable --now cfm-clamd.service     >/dev/null 2>&1 || :
     systemctl disable --now cfm-freshclam.timer   >/dev/null 2>&1 || :
     systemctl disable --now cfm-freshclam.service >/dev/null 2>&1 || :
+    systemctl disable --now cfm-custom-sigs.timer   >/dev/null 2>&1 || :
+    systemctl disable --now cfm-custom-sigs.service >/dev/null 2>&1 || :
 fi
 
 %postun
@@ -137,12 +170,27 @@ systemctl daemon-reload >/dev/null 2>&1 || :
 %dir %{_sysconfdir}/cfm-clamav
 %config(noreplace) %{_sysconfdir}/cfm-clamav/clamd.conf
 %config(noreplace) %{_sysconfdir}/cfm-clamav/freshclam.conf
+%{_sysconfdir}/cfm-clamav/cfm-custom-sigs.conf
 %{_unitdir}/cfm-clamd.service
 %{_unitdir}/cfm-freshclam.service
 %{_unitdir}/cfm-freshclam.timer
+%{_unitdir}/cfm-custom-sigs.service
+%{_unitdir}/cfm-custom-sigs.timer
 /usr/local/bin/cfm-modsec-clam-scan.sh
+/usr/local/sbin/cfm-custom-sigs.sh
 
 %changelog
+* Thu Dec 03 2026 Chris <chris@cfm.gr> - 1.5.5-1
+- ClamAV 1.5.5.
+- Parity with nixpal-clamav 1.5.5: third-party databases (Sanesecurity,
+  InterServer, R-fx/maldet via the cfm.myip.gr mirror) move out of
+  freshclam.conf to cfm-custom-sigs — fetched one by one, validated (HTTP,
+  HTML, size, load, canary FP scan) before install, hourly timer.
+- freshclam.conf keeps official + cfm.myip.gr only: drop urlhaus (410), add
+  cfm.ign2 and cfm.ldb, twinclams.ldb now served by cfm-web.
+- make check-sigs (run by make stage): a dead freshclam URL fails the build.
+- Upgrade from nixpal-clamav carries over nixpal-custom-sigs.local.conf and
+  the managed-DB record.
 * Fri May 15 2026 Chris <chris@cfm.gr> - 1.5.2-1
 - Renamed nixpal-clamav -> cfm-clamav; Obsoletes/Provides nixpal-clamav.
 - Config moved to /etc/cfm-clamav/ with %%config(noreplace) semantics.

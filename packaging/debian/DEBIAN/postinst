@@ -15,6 +15,20 @@ case "$1" in
             fi
         done
 
+        # nixpal-custom-sigs carry-over: the per-node list, and the record of
+        # which databases the script installed (so ones dropped later are
+        # still pruned).
+        if [ -f /usr/local/etc/nixpal-custom-sigs.local.conf ] && \
+           [ ! -f /etc/cfm-clamav/cfm-custom-sigs.local.conf ]; then
+            cp -a /usr/local/etc/nixpal-custom-sigs.local.conf \
+                  /etc/cfm-clamav/cfm-custom-sigs.local.conf || :
+        fi
+        if [ -f /usr/local/share/clamav/.nixpal-custom-sigs.managed ] && \
+           [ ! -f /usr/local/share/clamav/.cfm-custom-sigs.managed ]; then
+            mv /usr/local/share/clamav/.nixpal-custom-sigs.managed \
+               /usr/local/share/clamav/.cfm-custom-sigs.managed || :
+        fi
+
         # Run-time dirs
         install -d -m 0755 /usr/local/share/clamav
         install -d -m 0755 /var/log/cfm-clamav/quarantine
@@ -32,9 +46,13 @@ case "$1" in
             systemctl daemon-reload || :
             systemctl enable --now cfm-clamd.service   >/dev/null 2>&1 || :
             systemctl enable --now cfm-freshclam.timer >/dev/null 2>&1 || :
+            systemctl enable --now cfm-custom-sigs.timer >/dev/null 2>&1 || :
             if systemctl is-active --quiet cfm-clamd.service; then
                 systemctl restart cfm-clamd.service || :
             fi
+            # Fetch the third-party databases now (they left freshclam.conf);
+            # in the background so dpkg does not wait on downloads.
+            systemctl start --no-block cfm-custom-sigs.service >/dev/null 2>&1 || :
         fi
 
         # Self-install of the modsec scan helper (creates log dirs, perms)

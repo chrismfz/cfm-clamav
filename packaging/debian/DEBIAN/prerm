@@ -9,6 +9,8 @@ case "$1" in
             systemctl disable --now cfm-clamd.service     >/dev/null 2>&1 || :
             systemctl disable --now cfm-freshclam.timer   >/dev/null 2>&1 || :
             systemctl disable --now cfm-freshclam.service >/dev/null 2>&1 || :
+            systemctl disable --now cfm-custom-sigs.timer   >/dev/null 2>&1 || :
+            systemctl disable --now cfm-custom-sigs.service >/dev/null 2>&1 || :
         fi
         ;;
 esac
