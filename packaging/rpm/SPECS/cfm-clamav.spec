@@ -212,6 +212,8 @@ systemctl daemon-reload >/dev/null 2>&1 || :
   when told to (429). Its .cf no longer carries a token.
 - clamav plugin: a clamdscan killed by a signal reads "Error", not "No"; no
   more "clamdscan exit 72057594037927935" at every spamd start.
+- cfm-custom-sigs: drop Sanesecurity shelter.ldb, whose BPFDoor signature
+  matched clean binaries. Nodes delete their copy on the next run.
 * Thu Dec 03 2026 Chris <chris@cfm.gr> - 1.5.5-1
 - ClamAV 1.5.5.
 - Parity with nixpal-clamav 1.5.5: third-party databases (Sanesecurity,
