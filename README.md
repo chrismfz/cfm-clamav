@@ -117,7 +117,8 @@ warning. Skip with `SKIP_SIG_CHECK=1`.
 
 Two plugins, sources in `spamassassin/`:
 
-- `clamav`: scans each mail with clamd (`CLAMAV`, 5 points, `X-Spam-Virus`).
+- `clamav`: scans each mail with clamd (`CLAMAV`, 5 points, `X-Spam-Virus`). A
+  scan that failed reads `X-Spam-Virus: Error (…)`, never `No`.
 - `CFM_Phishing`: asks cfm-web whether a link of the mail is on the phishing
   list (`URI_CFM_PHISHING`, 3.5 points). It asks a URL once per mail, keeps the
   answers for 10 minutes, asks at most 100 URLs per mail, and stops when cfm-web

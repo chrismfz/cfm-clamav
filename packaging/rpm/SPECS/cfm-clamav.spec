@@ -210,6 +210,8 @@ systemctl daemon-reload >/dev/null 2>&1 || :
   where there is a SpamAssassin; elsewhere nothing happens.
 - CFM_Phishing asks cfm-web about each URL once, keeps the answers, and stops
   when told to (429). Its .cf no longer carries a token.
+- clamav plugin: a clamdscan killed by a signal reads "Error", not "No"; no
+  more "clamdscan exit 72057594037927935" at every spamd start.
 * Thu Dec 03 2026 Chris <chris@cfm.gr> - 1.5.5-1
 - ClamAV 1.5.5.
 - Parity with nixpal-clamav 1.5.5: third-party databases (Sanesecurity,

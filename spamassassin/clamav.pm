@@ -51,7 +51,11 @@ sub check_clamav {
 
     # List form: no shell. clamdscan's stderr is a line or two, so reading
     # stdout to EOF first cannot deadlock.
-    my ($output, $errout, $exit) = ("", "");
+    my ($output, $errout, $exit, $signal) = ("", "");
+    # At its start spamd scans a message of its own in the parent, whose SIGCHLD
+    # handler reaps every child: it took clamdscan's exit status before the
+    # waitpid below, which then read -1.
+    local $SIG{CHLD} = 'DEFAULT';
     my ($in, $out, $err) = (undef, undef, gensym);
     my $pid = eval { open3($in, $out, $err, @cmd) };
     if ($pid) {
@@ -59,14 +63,21 @@ sub check_clamav {
         local $/;
         $output = <$out> // "";
         $errout = <$err> // "";
-        waitpid($pid, 0);
-        $exit = $? >> 8;
+        if (waitpid($pid, 0) == $pid) {
+            $exit = $? >> 8;
+            $signal = $? & 127;
+        }
     }
 
     # clamdscan: 0 = clean, 1 = virus found, 2 = error (no socket, no config,
-    # unreadable file...). An error must not read as "No".
+    # unreadable file...). An error must not read as "No", and neither must a
+    # clamdscan that was killed: its exit code is 0.
     if (!defined $exit) {
         $header = "Error (cannot run $CLAMD_SCAN)";
+        info("ClamAV: scan failed: cannot run $CLAMD_SCAN");
+    } elsif ($signal) {
+        $header = "Error (clamdscan killed by signal $signal)";
+        info("ClamAV: scan failed: clamdscan killed by signal $signal");
     } elsif ($exit == 1 && $output =~ /: (.+) FOUND/) {
         my $virus_name = $1;
         dbg("ClamAV: Virus detected ($virus_name)");
