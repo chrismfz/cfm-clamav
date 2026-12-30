@@ -1,0 +1,8 @@
+# Installed by cfm-clamav and replaced on every update. To change the score on
+# this server, set it in local.cf, which is read after this file.
+loadplugin ClamAV clamav.pm
+
+full CLAMAV eval:check_clamav()
+describe CLAMAV Clam AntiVirus detected a virus
+score CLAMAV 5
+add_header all Virus _CLAMAVRESULT_

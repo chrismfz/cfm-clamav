@@ -15,6 +15,9 @@ Requires(postun): systemd
 Provides:       nixpal-clamav = %{version}-%{release}
 Obsoletes:      nixpal-clamav < %{version}-%{release}
 Conflicts:      clamav clamav-update clamav-server
+# The SpamAssassin plugins moved here (since 1.5.5). There is deliberately no
+# Requires on SpamAssassin or Perl: see %%posttrans.
+Obsoletes:      nixpal-clamav-spamd <= 1.1.0
 
 # Debian/Ubuntu build hosts lack the systemd rpm macros — fall back to
 # the standard unit dir so `make rpm` works there too.
@@ -27,13 +30,19 @@ Conflicts:      clamav clamav-update clamav-server
 %global __brp_check_rpaths_error %{nil}
 %global __perl_requires %{nil}
 %global __perl_provides %{nil}
+# The two lines above do nothing on a current rpm: without these, rpmbuild reads
+# our SpamAssassin plugins and adds Requires: perl(Mail::SpamAssassin), so dnf
+# refuses the package (or pulls SpamAssassin in) on a server without it.
+%global __requires_exclude_from ^/usr/share/cfm-clamav/.*$
+%global __provides_exclude_from ^/usr/share/cfm-clamav/.*$
 
 %description
 ClamAV repackaged by CFM. Installs the upstream ClamAV binaries under
 /usr/local with CFM-managed configuration in /etc/cfm-clamav/, systemd
 units (cfm-clamd.service, cfm-freshclam.service + .timer), the
 cfm-custom-sigs fetcher for third-party signature databases (validated one
-by one before clamd sees them) and a ModSecurity clamd-scan wrapper.
+by one before clamd sees them) and a ModSecurity clamd-scan wrapper. On a
+server with SpamAssassin it also installs CFM's SpamAssassin plugins.
 Replaces the legacy nixpal-clamav package.
 
 %prep
@@ -74,12 +83,17 @@ install -d -m 0755 %{buildroot}/usr/local/sbin
 install -m 0755 usr/local/sbin/cfm-custom-sigs.sh \
     %{buildroot}/usr/local/sbin/cfm-custom-sigs.sh
 
+# 4c. SpamAssassin plugins: passive files here; the script puts them in place
+install -m 0755 usr/local/sbin/cfm-clamav-spamassassin.sh \
+    %{buildroot}/usr/local/sbin/cfm-clamav-spamassassin.sh
+
 # 5. Auto-generated filelist for the upstream payload under /usr/local.
 #    Excludes the files we declare explicitly in %files so they aren't
 #    listed twice. Survives any ClamAV version bump without spec edits.
 find %{buildroot}/usr/local \( -type f -o -type l \) \
     ! -path "%{buildroot}/usr/local/bin/cfm-modsec-clam-scan.sh" \
     ! -path "%{buildroot}/usr/local/sbin/cfm-custom-sigs.sh" \
+    ! -path "%{buildroot}/usr/local/sbin/cfm-clamav-spamassassin.sh" \
     | sed "s|%{buildroot}||" | sort > %{_builddir}/%{name}-files.txt
 find %{buildroot}/usr/local -mindepth 1 -type d \
     | sed "s|%{buildroot}|%%dir |" | sort >> %{_builddir}/%{name}-files.txt
@@ -161,10 +175,17 @@ if [ $1 -eq 0 ]; then
     systemctl disable --now cfm-freshclam.service >/dev/null 2>&1 || :
     systemctl disable --now cfm-custom-sigs.timer   >/dev/null 2>&1 || :
     systemctl disable --now cfm-custom-sigs.service >/dev/null 2>&1 || :
+    /usr/local/sbin/cfm-clamav-spamassassin.sh remove || :
 fi
 
 %postun
 systemctl daemon-reload >/dev/null 2>&1 || :
+
+%posttrans
+# SpamAssassin plugins, only where there is a SpamAssassin. In %%posttrans, not
+# %%post: nixpal-clamav-spamd is removed after our %%post, and its %%preun
+# deletes /etc/mail/spamassassin/clamav.{pm,cf}.
+/usr/local/sbin/cfm-clamav-spamassassin.sh install || :
 
 %files -f %{_builddir}/%{name}-files.txt
 %dir %{_sysconfdir}/cfm-clamav
@@ -178,8 +199,17 @@ systemctl daemon-reload >/dev/null 2>&1 || :
 %{_unitdir}/cfm-custom-sigs.timer
 /usr/local/bin/cfm-modsec-clam-scan.sh
 /usr/local/sbin/cfm-custom-sigs.sh
+/usr/local/sbin/cfm-clamav-spamassassin.sh
+%dir /usr/share/cfm-clamav
+/usr/share/cfm-clamav/spamassassin
 
 %changelog
+* Wed Dec 30 2026 Chris <chris@cfm.gr> - 1.5.5-1
+- The SpamAssassin plugins (clamav, CFM_Phishing) move here from
+  nixpal-clamav-spamd, which this package replaces. They are installed only
+  where there is a SpamAssassin; elsewhere nothing happens.
+- CFM_Phishing asks cfm-web about each URL once, keeps the answers, and stops
+  when told to (429). Its .cf no longer carries a token.
 * Thu Dec 03 2026 Chris <chris@cfm.gr> - 1.5.5-1
 - ClamAV 1.5.5.
 - Parity with nixpal-clamav 1.5.5: third-party databases (Sanesecurity,

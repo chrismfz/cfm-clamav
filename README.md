@@ -39,6 +39,8 @@ make all URL=https://www.clamav.net/downloads/production/clamav-1.5.5.linux.x86_
 | `/usr/lib/systemd/system/cfm-custom-sigs.timer` | Runs it hourly at :30                |
 | `/usr/local/sbin/cfm-custom-sigs.sh`            | Third-party DB fetcher               |
 | `/usr/local/bin/cfm-modsec-clam-scan.sh`        | ModSecurity scan wrapper             |
+| `/usr/share/cfm-clamav/spamassassin/`           | SpamAssassin plugins (see below)     |
+| `/usr/local/sbin/cfm-clamav-spamassassin.sh`    | Installs them where there is a SpamAssassin |
 | `/run/cfm-clamd.sock`                           | clamd UNIX socket                    |
 | `/run/cfm-clamd.pid`                            | clamd PID file                       |
 | `/var/log/cfm-clamd.log`                        | clamd log                            |
@@ -111,6 +113,38 @@ name. Tuning (`CANARY_DIRS`, `MIN_SIZE_PCT`, …) goes in
 `freshclam.conf` fails the build, one in `cfm-custom-sigs.conf` is a
 warning. Skip with `SKIP_SIG_CHECK=1`.
 
+## SpamAssassin plugins
+
+Two plugins, sources in `spamassassin/`:
+
+- `clamav`: scans each mail with clamd (`CLAMAV`, 5 points, `X-Spam-Virus`).
+- `CFM_Phishing`: asks cfm-web whether a link of the mail is on the phishing
+  list (`URI_CFM_PHISHING`, 3.5 points). It asks a URL once per mail, keeps the
+  answers for 10 minutes, asks at most 100 URLs per mail, and stops when cfm-web
+  says 429. The links it did not check are in the mail log:
+  `CFM_PHISHING: N link(s) NOT checked`.
+
+The package does **not** require SpamAssassin. After every install or update,
+`cfm-clamav-spamassassin.sh install` looks for one:
+
+| Server | What happens |
+|---|---|
+| cPanel, DirectAdmin, any EL with SpamAssassin | plugins in `/etc/mail/spamassassin/`, spamd restarted |
+| Debian / Ubuntu with SpamAssassin | plugins in `/etc/spamassassin/`, spamd restarted |
+| no SpamAssassin (mailcow, ngm: rspamd; clamd only) | nothing |
+
+Each plugin is first tried with the server's own SpamAssassin in a temporary
+directory; one that does not load is left out with a warning, and the package
+still installs. spamd is restarted only if a file changed and it was running.
+Installed SpamAssassin later? Run the script by hand; `status` says what is in
+place. Local scores go in `local.cf`: the two `.cf` files are replaced on update.
+
+This replaces the `nixpal-clamav-spamd` package (`Obsoletes`). The install runs
+in `%posttrans` because the old package deletes `clamav.{pm,cf}` when it leaves.
+
+**This repository and the package repo are public: never put a token in a
+`.cf`.** `make test` runs the tests.
+
 ## Upgrade from `nixpal-clamav`
 
 `dnf upgrade` is enough. The spec `Obsoletes` the old package; the
@@ -127,7 +161,7 @@ databases is taken over.
 The clamd socket moves from `/run/nixpal-clamd.sock` to
 `/run/cfm-clamd.sock`: on a CFM node set `CLAMD_SOCKET = /run/cfm-clamd.sock`
 in `/etc/cfm/cfm.conf` (the cfm default) and restart cfm. Check anything else
-that talks to the old socket (e.g. nixpal-clamav-spamd).
+that talks to the old socket.
 
 ## Make targets
 

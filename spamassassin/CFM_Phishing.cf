@@ -1,0 +1,12 @@
+# Installed by cfm-clamav and replaced on every update. To change a score or a
+# setting on this server, set it in local.cf, which is read after this file.
+# No token here: this package is public, and /api/check-phish needs none.
+loadplugin Mail::SpamAssassin::Plugin::CFM_Phishing CFM_Phishing.pm
+
+cfm_phishing_api https://cfm.myip.gr/api/check-phish
+# cfm_phishing_max_lookups 100
+# cfm_phishing_cache_ttl   600
+
+body      URI_CFM_PHISHING eval:check_cfm_phishing()
+describe  URI_CFM_PHISHING CFM: Phishing match via live API
+score     URI_CFM_PHISHING 3.5
