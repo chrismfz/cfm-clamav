@@ -5,6 +5,7 @@ set -e
 
 case "$1" in
     remove)
+        /usr/local/sbin/cfm-clamav-spamassassin.sh remove || :
         if command -v systemctl >/dev/null 2>&1; then
             systemctl disable --now cfm-clamd.service     >/dev/null 2>&1 || :
             systemctl disable --now cfm-freshclam.timer   >/dev/null 2>&1 || :

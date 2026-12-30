@@ -59,6 +59,9 @@ case "$1" in
         if [ -x /usr/local/bin/cfm-modsec-clam-scan.sh ]; then
             /usr/local/bin/cfm-modsec-clam-scan.sh >/dev/null 2>&1 || :
         fi
+
+        # SpamAssassin plugins, only where there is a SpamAssassin.
+        /usr/local/sbin/cfm-clamav-spamassassin.sh install || :
         ;;
 esac
 

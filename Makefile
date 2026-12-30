@@ -11,6 +11,7 @@
 
 PKG_NAME      := cfm-clamav
 CUSTOM_DIR    := custom-confs
+SA_DIR        := spamassassin
 RPMTOP        := rpmbuild
 SPECFILE      := packaging/rpm/SPECS/$(PKG_NAME).spec
 BUILD_DIR     := build
@@ -58,7 +59,7 @@ URL           ?=
 # Suppress RPATH warnings for binary repackage
 export QA_RPATHS := $(shell printf '0x%x' $$(( 0x0020 | 0x0001 | 0x0002 )))
 
-.PHONY: help fetch check-sigs stage rpm srpm deb sync release all \
+.PHONY: help test fetch check-sigs stage rpm srpm deb sync release all \
         clean clean-stage distclean _prep_dirs _check_ver
 
 # -------------------------------
@@ -75,6 +76,12 @@ help: ## Show this help message
 	@echo "  make rpm"
 	@echo "  make all URL=https://...clamav-1.5.5.linux.x86_64.rpm"
 	@echo ""
+
+# -------------------------------
+# Tests (need: spamassassin, libwww-perl, libhttp-daemon-perl)
+# -------------------------------
+test: ## Test the SpamAssassin plugins and their installer
+	@prove tests/
 
 # -------------------------------
 # Internal helpers
@@ -157,6 +164,9 @@ stage: check-sigs _prep_dirs _check_ver ## Extract upstream RPM and overlay CFM 
 	install -m 0644 $(CUSTOM_DIR)/cfm-custom-sigs.timer   "$$STAGE/etc/systemd/system/"; \
 	install -m 0755 $(CUSTOM_DIR)/cfm-modsec-clam-scan.sh "$$STAGE/usr/local/bin/"; \
 	install -m 0755 $(CUSTOM_DIR)/cfm-custom-sigs.sh      "$$STAGE/usr/local/sbin/"; \
+	install -m 0755 $(CUSTOM_DIR)/cfm-clamav-spamassassin.sh "$$STAGE/usr/local/sbin/"; \
+	install -d "$$STAGE/usr/share/cfm-clamav/spamassassin"; \
+	install -m 0644 $(SA_DIR)/*.pm $(SA_DIR)/*.cf "$$STAGE/usr/share/cfm-clamav/spamassassin/"; \
 	TARBALL="$(RPMTOP)/SOURCES/$(PKG_NAME)-$$VER.tar.gz"; \
 	echo "→ Creating source tarball: $$TARBALL"; \
 	tar czf "$$TARBALL" -C "$(STAGE_DIR)" "$(PKG_NAME)-$$VER"; \
@@ -177,6 +187,12 @@ rpm: stage ## Build binary RPM
 	    --define "_binary_filedigest_algorithm 1" \
 	    --define "debug_package %{nil}" \
 	    -bb $(SPECFILE) || { echo "❌ rpmbuild failed"; exit 1; }
+	@# The package must install on a server without SpamAssassin (see the spec).
+	@f="$$(ls -t $(RPMTOP)/RPMS/*/$(PKG_NAME)-*.rpm | head -n1)"; \
+	deps="$$(rpm -qp --requires "$$f")" || { echo "❌ Cannot read $$f"; exit 1; }; \
+	if echo "$$deps" | grep -iE '^perl|spamassassin'; then \
+	    echo "❌ $$f requires the above: do not publish it"; exit 1; \
+	fi
 	@echo ""
 	@echo "✅ RPM ready:"
 	@find $(RPMTOP)/RPMS -name '$(PKG_NAME)-*.rpm' | sort | sed 's/^/   /'
